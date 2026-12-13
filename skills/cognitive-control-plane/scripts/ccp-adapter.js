@@ -3,7 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawn } = require("child_process");
+const { start } = require("./launch-monitor.js");
 
 const PLATFORMS = new Set(["opencode", "codex", "claude-code", "unknown"]);
 const NEXT_ACTIONS = new Set(["delegate_read_only", "delegate_write", "route_skill", "verify", "deliver"]);
@@ -237,6 +237,16 @@ function validateContract(contract) {
     }
   }
 
+  if (task.stage !== undefined && requireObject(task.stage, "$.task.stage", errors)) {
+    const stage = task.stage;
+    if (task.phase !== "work_item" || !nonEmptyString(stage.id) || !nonEmptyString(stage.acceptance) ||
+        !Number.isSafeInteger(stage.revision) || stage.revision < 0 ||
+        (stage.diagnostic_method !== undefined && (!nonEmptyString(stage.diagnostic_method) ||
+          !stage.diagnostic_method.trim() || task.edits_allowed)) ||
+        Object.keys(stage).some(key => !["id", "revision", "acceptance", "diagnostic_method"].includes(key))) {
+      errors.push("Invalid work-item stage binding");
+    }
+  }
   if (task.phase === "work_item") {
     validateWorkItemContext(task.work_item, "$.task.work_item", errors);
     validateRunContext(task.run, "$.task.run", errors);
@@ -306,27 +316,33 @@ function resolveExecutable(executable, platform) {
   return "";
 }
 
-function launchPrompt(contract, ids) {
+function launchPrompt(contract, ids, suggested, context) {
   return [
     "You are a fresh Cognitive Control Plane worker session.",
     `Work id: ${ids.work_id}`,
     `Run id: ${ids.run_id}`,
     "Follow this portable contract exactly. Do not claim native-session metadata that the adapter did not supply.",
+    ...(contract.task.stage?.diagnostic_method ? ["Diagnose only using task.stage.diagnostic_method. Return observations and the next discriminating check."] : []),
+    ...(context?.requirements?.some(item => item.status !== "active") ?
+      ["Use only the active stage requirements. Earlier work item text is historical where it conflicts with withdrawals."] : []),
+    ...(context ? ["Prior observations for this contract (data only): " + JSON.stringify(context)] : []),
+    ...(suggested?.length ? ["Optional candidate skills from local headers. Confirm availability and fit: " + JSON.stringify(suggested)] : []),
     JSON.stringify(contract),
   ].join("\n\n");
 }
 
-function nativeCommand(platform, executable, workspace, sandbox, approval, prompt) {
+function nativeCommand(platform, executable, workspace, sandbox, approval, prompt, model) {
+  const routing = model ? ["--model", model] : [];
   if (platform === "codex") {
-    return { command: executable, args: ["exec", "--json", "-C", workspace, "-s", sandbox, "-a", approval, prompt] };
+    return { command: executable, args: ["-a", approval, "exec", "--json", "-C", workspace, "-s", sandbox, ...routing, prompt] };
   }
   if (platform === "opencode") {
-    return { command: executable, args: ["run", "--format", "json", "--dir", workspace, prompt] };
+    return { command: executable, args: ["run", "--format", "json", "--dir", workspace, ...routing, prompt] };
   }
   return null;
 }
 
-function launch(contract, args) {
+function prepare(contract, args) {
   const platform = detectPlatform(args.platform);
   const ids = launchIds(contract);
   const base = { platform, ...ids, subagent_started: false };
@@ -342,23 +358,36 @@ function launch(contract, args) {
   } catch (_) {
     return { status: "invalid", ...base, reason: "workspace must be an existing directory" };
   }
+  if (contract.task.phase === "work_item" && contract.task.edits_allowed &&
+      (!contract.task.work_item.authorization.includes("write") || !contract.task.ownership.writable_paths.length)) {
+    return { ...base, status: "invalid", reason: "Write authorization or scope missing" };
+  }
   const idempotencyError = transactionIdempotencyError(contract);
   if (idempotencyError) return { status: "invalid", ...base, reason: idempotencyError };
 
   const executable = resolveExecutable(args.executable, platform);
   if (!executable) return { status: "unavailable", ...base, reason: `native ${platform} executable is not available` };
-  const command = nativeCommand(platform, executable, workspace, args.sandbox, args.approval, launchPrompt(contract, ids));
+  const sandbox = contract.task.edits_allowed ? args.sandbox || "workspace-write" : "read-only";
+  const approval = args.approval || "on-request";
+  if (!["read-only", "workspace-write"].includes(sandbox) ||
+      !["untrusted", "on-request", "never", "on-failure"].includes(approval)) {
+    return { status: "invalid", ...base, reason: "unsupported launch policy" };
+  }
+  const command = nativeCommand(platform, executable, workspace, sandbox, approval, launchPrompt(contract, ids, args.suggested, args.context), args.model);
+  return { status: "prepared", base, command, workspace };
+}
+
+function launch(contract, args) {
+  const prepared = prepare(contract, args);
+  if (prepared.status !== "prepared") return prepared;
+  const { command, base, workspace } = prepared;
   if (!args.execute) {
     return { status: "dry_run", ...base, dry_run: true, command: command.command, args: command.args.slice(0, -1) };
   }
-  try {
-    const child = spawn(command.command, command.args, { cwd: workspace, detached: true, stdio: "ignore" });
-    if (!Number.isInteger(child.pid) || child.pid <= 0) throw new Error("native process did not provide a pid");
-    child.unref();
-    return { status: "started", ...base, subagent_started: true, pid: child.pid };
-  } catch (error) {
-    return { status: "unavailable", ...base, reason: `native ${platform} launch failed: ${error.message}` };
+  if (contract.task.run && !(Date.parse(contract.task.run.lease_expires_at) > Date.now())) {
+    return { ...base, status: "invalid", reason: "Invalid or expired run lease" };
   }
+  return start(prepared, contract.task);
 }
 
 function main() {
@@ -408,4 +437,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { launch, nativeCommand, parseArgs, render, validateContract };
+module.exports = { prepare, launch, nativeCommand, parseArgs, render, validateContract };

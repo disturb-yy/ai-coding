@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const { launch, validateContract } = require("./ccp-adapter.js");
@@ -52,6 +53,54 @@ function validateDispatchContract(state, contract, scheduling) {
   if (task.work_item.id !== state.work_item.id || task.work_item.kind !== state.work_item.kind) {
     return "dispatch contract must match the scheduled work item id and kind";
   }
+  const item = state.work_item;
+  for (const field of ["objective", "authorization", "acceptance_criteria", "idempotency_key"]) {
+    if (item[field] !== undefined && !isDeepStrictEqual(item[field], task.work_item[field])) {
+      return "dispatch differs from work item " + field;
+    }
+  }
+  const deps = (item.dependencies || []).map(dep => dep.id);
+  if (!isDeepStrictEqual(deps, task.work_item.dependencies)) return "dependency identity mismatch";
+  if (task.edits_allowed && (!item.authorization?.includes("write") ||
+      !item.ownership?.writable_paths?.length || item.edits_allowed === false)) {
+    return "write requires explicit authorization and writable scope";
+  }
+  let expectedScope = item.ownership;
+  if (expectedScope && scheduling.workflow?.action === "diagnose") {
+    expectedScope = { ...expectedScope, writable_paths: [], read_only_paths: [
+      ...expectedScope.read_only_paths, ...expectedScope.writable_paths,
+    ] };
+  }
+  if (expectedScope && !isDeepStrictEqual(expectedScope, task.ownership)) return "ownership mismatch";
+  if (!task.edits_allowed && task.ownership.writable_paths.length) return "read-only contract has writable paths";
+  if (!["delegate_write", "delegate_read_only"].includes(contract.next_action)) return "not a delegation";
+  const expiry = Date.parse(task.run.lease_expires_at);
+  const now = Date.parse(state.now ?? new Date().toISOString());
+  if (!Number.isFinite(expiry) || expiry <= now) return "expired or invalid dispatch lease";
+  if (state.reservation && (state.reservation.lease_id !== task.run.lease_id ||
+      state.reservation.run_id !== task.run.id || state.reservation.expires_at !== task.run.lease_expires_at)) {
+    return "dispatch reservation mismatch";
+  }
+  if (scheduling.workflow) {
+    const progress = scheduling.workflow;
+    const next = progress.stages.find(stage => stage.id === progress.next);
+    if (!next || task.stage?.id !== next.id || task.stage.revision !== progress.revision ||
+        task.stage.acceptance !== next.acceptance) {
+      return "dispatch contract must match the next stage, revision and acceptance";
+    }
+    if (next.remaining && task.objective !== next.acceptance) return "Use only remaining requirements";
+    if (progress.action === "diagnose") {
+      const method = task.stage.diagnostic_method?.trim().toLowerCase();
+      const previous = next.result.method?.trim().toLowerCase();
+      if (task.edits_allowed || !method || method === previous) {
+        return "Repeated failure requires a different read-only diagnostic method";
+      }
+    } else if (task.stage.diagnostic_method !== undefined) {
+      return "Diagnostic method requires a diagnosis decision";
+    }
+  } else if (task.stage !== undefined) {
+    return "stage binding requires workflow state";
+  }
   if (task.run.attempt !== scheduling.expected_run_attempt) {
     return "dispatch contract run attempt must match the scheduler expected attempt";
   }
@@ -59,14 +108,19 @@ function validateDispatchContract(state, contract, scheduling) {
     if (!scheduling.source_run_id || task.run.id === scheduling.source_run_id) {
       return "continuation must use a new run id instead of native resume";
     }
-    if (!task.run.resume_checkpoint_ref) {
+    if (!task.run.resume_checkpoint_ref.trim()) {
       return "continuation requires a durable resume_checkpoint_ref";
+    }
+    const checkpointRef = state.run.checkpoint.ref;
+    if (checkpointRef !== undefined && task.run.resume_checkpoint_ref !== checkpointRef) {
+      return "continuation must match the scheduled checkpoint reference";
     }
   }
   return "";
 }
 
 function runLoop(state, contract, args) {
+  if (args.execute) state = { ...state, now: new Date().toISOString() };
   const scheduling = plan(state, { dryRun: !args.execute });
   if (!scheduling.ok) return invalid(scheduling.reason, scheduling);
   if (!["dispatch", "continue"].includes(scheduling.action)) {
@@ -77,6 +131,9 @@ function runLoop(state, contract, args) {
   }
   const mismatch = validateDispatchContract(state, contract, scheduling);
   if (mismatch) return invalid(mismatch, scheduling);
+  if (args.execute && scheduling.action === "continue" && !state.run.checkpoint.ref) {
+    return invalid("Persist the checkpoint reference before execution", scheduling);
+  }
   const launched = launch(contract, args);
   return { status: launched.status, scheduling, launch: launched };
 }

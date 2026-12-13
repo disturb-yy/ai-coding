@@ -1,0 +1,11 @@
+# Choosing the next stage
+
+Use when one result determines the next skill or several outcomes share dependencies. Keep the plan in working context unless a handoff or host needs persistence.
+
+1. Work backwards from the requested deliverable. For each necessary stage identify the observable result, inputs, prerequisites and acceptance check. Reuse completed work. A design-only request ends at the reviewed design if review was requested, otherwise at the design.
+2. Choose a ready stage that advances the requested outcome. Prefer finishing work in progress. If one branch is blocked, progress another independent branch in scope. Agree on shared interfaces before dependent edits. For authorized workers follow [coordination](orchestration-state.md).
+3. Honor explicit skill choices. Otherwise compare the needed result and available inputs with current catalog descriptions. Read the best match before using it. Use optional trigger, input and output hints only when supplied by the host. Check availability, scope and actual capabilities. Exclude automatic candidates whose declared prerequisites are missing or whose exclusions match the inputs. If an explicit choice lacks a prerequisite, obtain it within scope or report the gap. For overlapping candidates prefer the one whose output satisfies the outstanding criterion. If optional discovery fails, consult the live catalog directly. Use a direct method when sufficient. A missing mandatory capability blocks only the affected branch.
+4. Execute the chosen action. Reconsider routing only when a result, requirement or dependency changes. If two skills refer back to each other, return to the unmet criterion and perform the smallest concrete check.
+5. Apply [quality and recovery](quality-recovery.md) when the outcome needs verification or fails. On correction, invalidate only the affected result and its dependent evidence. Preserve independent results, decisions and authorization. Reconcile all requested outcomes before delivery.
+
+For example, if a user reports that a saved result disappears on reload, a passing save test still leaves a browser check. Inspect retrieval and rendering using the same record. A failed retrieval directs diagnosis to persistence or the API. A correct response with an empty page directs diagnosis to the UI. Verify the original reload path after repair.

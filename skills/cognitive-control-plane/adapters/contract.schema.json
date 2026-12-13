@@ -72,6 +72,17 @@
           "type": "string",
           "minLength": 1
         },
+        "stage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "revision", "acceptance"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "revision": { "type": "integer", "minimum": 0 },
+            "acceptance": { "type": "string", "minLength": 1 },
+            "diagnostic_method": { "type": "string", "pattern": "\\S" }
+          }
+        },
         "work_item": {
           "$ref": "#/$defs/workItemContext"
         },
@@ -206,6 +217,14 @@
         }
       },
       "allOf": [
+        {
+          "if": { "required": ["stage"], "properties": { "stage": { "required": ["diagnostic_method"] } } },
+          "then": { "properties": { "edits_allowed": { "const": false } } }
+        },
+        {
+          "if": { "required": ["stage"] },
+          "then": { "properties": { "phase": { "const": "work_item" } } }
+        },
         {
           "if": {
             "properties": {

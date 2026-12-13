@@ -132,6 +132,9 @@ const defaultFiles = [
   "SKILL.md",
   "README.md",
   "references/memory-routing.md",
+  "references/stage-orchestration.md",
+  "references/quality-recovery.md",
+  "references/goal-completion.md",
   "references/orchestration-state.md",
   "references/reviewer-enforcement.md",
   "scripts/setup-memory.js",
@@ -148,7 +151,15 @@ function installCopy(target, choice) {
       for (const relative of defaultFiles) {
         const destination = path.join(stage, relative);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
-        fs.copyFileSync(path.join(sourceDir, relative), destination);
+        const source = path.join(sourceDir, relative);
+        if (relative === "README.md") {
+          const full = fs.readFileSync(source, "utf8");
+          const light = full.replace(/<!-- full-install:start -->[\s\S]*?<!-- full-install:end -->/,
+            "当前为精简安装。队列、适配器和维护文档见完整源码目录。");
+          fs.writeFileSync(destination, light);
+        } else {
+          fs.copyFileSync(source, destination);
+        }
       }
     } else {
       fs.cpSync(sourceDir, stage, {

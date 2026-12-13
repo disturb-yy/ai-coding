@@ -148,7 +148,7 @@ node scripts/work-item-loop.js \
   state.json contract.json
 ```
 
-适配器实际使用 `codex exec --json -C ... -s ... -a ...`。返回 `started` 和本地
+适配器实际使用 `codex -a ... exec --json -C ... -s ...`。返回 `started` 和本地
 `pid` 只表示进程已启动；`work_id` / `run_id` 是本系统的可移植标识，不能当作
 Codex 原生 session ID。
 

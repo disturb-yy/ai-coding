@@ -55,9 +55,11 @@ Use the actual thresholds configured by the host. The bundled scheduler defaults
   validate it, or prepare handoff;
 - at **50%**, end the run. Do not rely on the session to finish naturally.
 
-When the run ends checkpointed, is interrupted, or its lease expires, the
-Scheduler creates the next attempt for the same work item and passes the latest
-checkpoint. It must not duplicate the item or discard the prior run's event
+On interruption or lease expiry, reconcile the prior runner and its partial
+effects before marking it expired. A running session can receive a checkpoint
+request while leased. A live lease still blocks a successor. Once the run is
+checkpointed or expired, resume from its saved checkpoint even if usage was
+below the handoff threshold. It must not duplicate the item or discard the prior run's event
 log. If normalized budget telemetry is unavailable, do not claim enforcement;
 record the limitation and use a conservative checkpoint/handoff instead.
 
@@ -74,7 +76,11 @@ output is a decision, not an implicit process launch:
 - `checkpoint` tells the active Runner to persist its handoff before it ends;
 - `continue` is allowed only after the previous run is `checkpointed` or
   `expired`, and requires a new run id, a higher attempt number, and a durable
-  checkpoint reference;
+  checkpoint reference. Supply the previous `run.id`, positive `run.attempt`,
+  and `run.checkpoint.written: true`. Include `run.checkpoint.ref` when available
+  so the loop can compare it to the contract’s `resume_checkpoint_ref`.
+  For older snapshots without a reference the host must verify the binding.
+  Recover missing checkpoints or run identity before retrying;
 - `verify`, `close`, `wait`, and `wait_for_human` never start a worker.
 
 `scripts/work-item-loop.js` binds a `dispatch` or `continue` decision to a
@@ -103,3 +109,32 @@ deterministic policy, and explicitly launch or withhold a fresh Runner.
 Completion criterion: every automatic session launch can be explained by
 persisted state plus a deterministic scheduler decision, not by transient
 in-run state.
+
+## Optional stage tracking
+
+Use a full installation. The host owns the state file, lease and authorization. Keep the existing work item, budget and run fields. Add a workflow only when durable stage tracking helps. A minimal state for inspecting progress is:
+
+```json
+{
+  "work_item": {"id":"save","kind":"request"},
+  "workflow": {
+    "work_item_id":"save",
+    "stages":[
+      {"id":"api","acceptance":"Read the saved record"},
+      {"id":"ui","needs":["api"],"acceptance":"Reload shows the same record"}
+    ],
+    "events":[]
+  }
+}
+```
+
+List prerequisites before dependents. Keep the definitions stable during replay. Run `node scripts/state-snapshot.js STATE.json` to inspect the current revision, results and next stage. To append an observed result, supply an additional EVENT.json path. Example first event:
+
+```json
+{"work_item_id":"save","revision":0,"id":"api-check-1","stage":"api","outcome":"passed","detail":"Read matched the stored record","artifact":"build-17","evidence":"reports/read-17.json"}
+```
+
+- Use a stable unique event id and the current revision. Exact replay is idempotent. Conflicting ids and stale revisions fail. Serialize host writes and dispatch against the same state. The CLI uses an exclusive sibling .lock and atomic replacement on a local file. After a crash confirm the writer has stopped and reconcile state before removing an abandoned lock.
+- Map checks using [quality and recovery](quality-recovery.md). Both passing outcomes require artifact identity and evidence. The host verifies their contents and required reviews before accepting a result. Record the symptom and attempted method in detail for failed checks. Use ready after a blocked dependency clears. Use changed when an artifact or requirement changes, optionally with a revised acceptance string. This invalidates dependent results. For structural replanning preserve the prior log and explicitly reconcile evidence into a new plan.
+- The scheduler reports workflow.next and workflow.action. Use the current skill catalog for the next action. Include relevant evidence and prior attempts in the runner brief. For dispatch or continuation through work-item-loop.js, set task.stage to the selected id, current revision and exact acceptance, e.g. {"id":"ui","revision":1,"acceptance":"Reload shows the same record"}. A stage transition within a run can use the same session. Checkpointing and fresh-session launch follow the run rules above.
+- When all stages pass, verify the integrated outcome. Store the observed revision in run.verified_workflow_revision and fingerprint in run.verified_fingerprint alongside final evidence. Older snapshots require a fresh integrated check. See [runtime](runtime.md). Only this revision can close as resolved or concluded. A completed runner with remaining work needs host reconciliation. The host retains authority over the original scope and any required independent review.

@@ -15,6 +15,10 @@ After changing the core or its packaging:
 
 Use a child process with an isolated environment for installation checks; never point test installers at a real user profile. Global instructions and memory setup are explicit installation operations.
 
+Run `node scripts/stage-planner.test.js` and `node scripts/work-item-scheduler.test.js` for stage, snapshot, dispatch and continuation changes.
+
+Run `node scripts/runtime.test.js` for queue changes. This suite uses fixture executables. Keep AI evaluations separate and explicitly authorized. See [behavior evaluation plan](behavior-evaluation-plan.md).
+
 ## Behavioral probes
 
 Exercise these scenarios when a substantial rewrite changes routing. Inspect the resulting actions; matching headings or phrases cannot prove behavior.

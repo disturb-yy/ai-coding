@@ -25,7 +25,7 @@ node scripts/ccp-adapter.js launch \
   contract.json
 ```
 
-The native invocation is `codex exec --json -C WORKSPACE -s SANDBOX -a APPROVAL PROMPT`. The adapter uses an argument array, never a shell command, and does not use resume, continue, or dangerous-bypass flags.
+The native invocation is `codex -a APPROVAL exec --json -C WORKSPACE -s SANDBOX PROMPT`. The adapter uses an argument array, never a shell command, and does not use resume, continue, or dangerous-bypass flags.
 
 ## Result semantics
 

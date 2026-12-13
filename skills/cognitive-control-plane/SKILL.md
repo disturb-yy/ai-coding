@@ -1,6 +1,6 @@
 ---
 name: cognitive-control-plane
-description: "Unblock a task that is drifting, repeating failed attempts, or missing a consequential decision; critique a concrete plan or prepare a continuation handoff. Recover an actionable next step and resume authorized work. Clear tasks go directly to execution."
+description: "Coordinate dependent stages across skills, recover failed checks, unblock a task that is drifting, repeating failed attempts, or missing a consequential decision; critique a concrete plan or prepare a continuation handoff. Recover an actionable next step and resume authorized work. Clear tasks go directly to execution."
 metadata:
   access:
     audience: model
@@ -11,6 +11,8 @@ metadata:
 # Cognitive Control Plane
 
 Recover the next useful action, then carry the user's task through execution and validation. Resolving a blocker is an intermediate result unless diagnosis, planning, or a handoff is itself the requested deliverable.
+
+For a clear single action, execute and validate directly. When results determine which specialist or stage comes next, use [stage orchestration](references/stage-orchestration.md). For failed checks, repeated attempts or a contested acceptance decision use [quality and recovery](references/quality-recovery.md).
 
 ## Establish the decision
 
@@ -38,9 +40,13 @@ An unresolved premise blocks actions that depend on it. Continue useful independ
 
 Use a specialist from the current skill catalog when the next action needs its procedure; read its actual instructions. A skill name is neither a worker nor proof of completed work. If an optional specialist is absent, use an adequate available method; report an indispensable missing capability and finish independent work.
 
-Perform the authorized next action and validate the behavior that matters to the user. Continue until the requested outcome is reached or a concrete external dependency prevents further progress. Reopen diagnosis only when new evidence changes the decision. Avoid repeated routing, planning, or checks that cannot affect the next action.
+When a step depends on earlier work, reuse evidence that covers the required behavior and current artifact. If the target changed or the evidence covers only part of the requirement, check just the affected assumptions before proceeding. In a handoff, connect the next action to that evidence and identify any remaining gap.
+
+Perform the authorized next action and validate the behavior that matters to the user. Continue until the requested outcome is reached or a concrete external dependency prevents further progress. Reopen diagnosis when new evidence changes the decision or the current method repeatedly yields no useful evidence. In the latter case choose a different check before retrying. Avoid repeated routing, planning, or checks that cannot affect the next action.
 
 Report the result, supporting evidence, and any material unverified part. Distinguish inspected source, tests, runtime checks, and independent review; none silently substitutes for another. Use the consumer's required format, and validate machine output against its actual schema.
+
+For revised scope, uncertain assumptions, several deliverables, a long continuation, or recurring mistakes, use [goal completion and reflection](references/goal-completion.md). Check user-visible outcomes even after all planned stages finish.
 
 ## Conditional references
 

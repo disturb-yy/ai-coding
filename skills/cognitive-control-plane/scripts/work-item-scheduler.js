@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+const { snapshot } = require("./stage-planner.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -38,7 +39,7 @@ function list(value) {
 }
 
 function nonEmptyString(value) {
-  return typeof value === "string" && value.length > 0;
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function errorPlan(message) {
@@ -59,6 +60,10 @@ function validateState(state) {
   if (!isObject(item)) return "work_item must be an object";
   if (!nonEmptyString(item.id)) return "work_item.id must be a non-empty string";
   if (!WORK_ITEM_KINDS.has(item.kind)) return "work_item.kind must be issue, request, transaction, or ticket";
+  if (item.dependencies !== undefined && !Array.isArray(item.dependencies)) return "Invalid dependencies";
+  if (state.now !== undefined && !Number.isFinite(Date.parse(state.now))) return "Invalid clock";
+  if (item.lease != null && (!nonEmptyString(item.lease.expires_at) ||
+      !Number.isFinite(Date.parse(item.lease.expires_at)))) return "Invalid lease expiry";
   if (state.run !== undefined && !isObject(state.run)) return "run must be an object when present";
   return "";
 }
@@ -87,6 +92,39 @@ function budgetFor(state) {
 }
 
 function plan(state, options = {}) {
+  const decision = planRun(state, options);
+  if (!decision.ok || state.workflow === undefined) return decision;
+  let progress;
+  try {
+    progress = snapshot(state);
+  } catch (error) {
+    return errorPlan(error.message);
+  }
+  const result = { ...decision, workflow: progress };
+  const finishing = decision.action === "close" &&
+    ["resolved", "concluded"].includes(decision.work_item_terminal_state);
+  if (finishing && progress.action !== "verify") {
+    return { ...result, action: "verify", reason: "unfinished_stages", work_item_terminal_state: "none" };
+  }
+  if (finishing && (state.run?.verified_workflow_revision !== progress.revision ||
+      state.run?.verified_fingerprint !== progress.fingerprint)) {
+    return { ...result, action: "verify", reason: "stale_final_evidence", work_item_terminal_state: "none" };
+  }
+  if (decision.requires_fresh_session && progress.action === "reconcile") {
+    return { ...result, action: "verify", reason: "artifact_changed", requires_fresh_session: false };
+  }
+  if (decision.requires_fresh_session && !progress.next) {
+    return {
+      ...result,
+      action: progress.action,
+      reason: progress.action === "wait" ? "stages_blocked" : "verify_final_outcome",
+      requires_fresh_session: false,
+    };
+  }
+  return result;
+}
+
+function planRun(state, options) {
   const validationError = validateState(state);
   if (validationError) return errorPlan(validationError);
 
@@ -94,6 +132,9 @@ function plan(state, options = {}) {
   const run = isObject(state.run) ? state.run : {};
   const now = nonEmptyString(state.now) ? state.now : new Date().toISOString();
   const requestedTerminalState = state.requested_terminal_state || item.terminal_state || "none";
+  if (requestedTerminalState !== "none" && !TERMINAL_STATES.has(requestedTerminalState)) {
+    return errorPlan("Invalid terminal state");
+  }
   const base = {
     ok: true,
     work_item_id: item.id,
@@ -108,6 +149,9 @@ function plan(state, options = {}) {
 
   if (requestedTerminalState === "blocked" || requestedTerminalState === "escalated") {
     return { ...base, action: "wait_for_human", reason: "terminal_state_stops_automatic_retry" };
+  }
+  if (dependencyBlocked(item.dependencies) && !["duplicate", "cancelled"].includes(requestedTerminalState)) {
+    return { ...base, action: "wait", work_item_terminal_state: "none", reason: "dependency_not_terminal" };
   }
   if (requestedTerminalState === "resolved") {
     if (run.validation && run.validation.passed === true && hasEvidence(run.validation.evidence_refs)) {
@@ -125,8 +169,34 @@ function plan(state, options = {}) {
     return { ...base, action: "close", reason: "non_execution_terminal_state" };
   }
 
-  if (dependencyBlocked(item.dependencies)) {
-    return { ...base, action: "wait", reason: "dependency_not_terminal" };
+  const budget = budgetFor(state);
+  const fractions = [budget.checkpoint_at_fraction, budget.handoff_at_fraction, budget.hard_stop_at_fraction];
+  if (!fractions.every(Number.isFinite) || !(0 < fractions[0] && fractions[0] < fractions[1] &&
+      fractions[1] < fractions[2] && fractions[2] <= 0.5)) return errorPlan("Invalid run budget");
+  const usage = run.usage_fraction;
+  if (run.state === "running" && item.lease && !leaseIsLive(item.lease, now)) {
+    return { ...base, action: "wait", reason: "reconcile_expired_runner" };
+  }
+  if (run.state === "running" && (!Number.isFinite(usage) || usage < 0 || usage > 1)) {
+    const saved = run.checkpoint?.written === true;
+    return { ...base, action: saved ? "wait" : "checkpoint", reason: "budget_telemetry_unavailable",
+      telemetry_available: false, handoff_recommended: true };
+  }
+  const checkpointWritten = run.checkpoint?.written === true;
+  const ended = CONTINUABLE_RUN_STATES.has(run.state);
+  const hardStop = usage >= budget.hard_stop_at_fraction;
+  const handoff = usage >= budget.handoff_at_fraction;
+
+  // A checkpoint request is addressed to the current runner, even while leased.
+  const active = run.state === "running" || (!run.state && !item.lease);
+  if (active && !checkpointWritten && usage >= budget.checkpoint_at_fraction) {
+    let reason = "checkpoint_threshold_reached";
+    if (hardStop) reason = "hard_stop_requires_checkpoint";
+    else if (handoff) reason = "handoff_requires_checkpoint";
+    return { ...base, action: "checkpoint", reason, stop_run: hardStop };
+  }
+  if (active && checkpointWritten && handoff) {
+    return { ...base, action: "wait", stop_run: true, reason: hardStop ? "hard_stop" : "handoff" };
   }
   if (leaseIsLive(item.lease, now)) {
     return { ...base, action: "wait", reason: "live_lease_exists" };
@@ -135,37 +205,29 @@ function plan(state, options = {}) {
     return { ...base, action: "wait_for_human", reason: "transaction_requires_idempotency_key" };
   }
 
-  const budget = budgetFor(state);
-  const usage = typeof run.usage_fraction === "number" ? run.usage_fraction : 0;
-  const checkpointWritten = Boolean(run.checkpoint && run.checkpoint.written);
-  if (usage >= budget.hard_stop_at_fraction) {
-    if (!checkpointWritten) return { ...base, action: "checkpoint", reason: "hard_stop_requires_checkpoint" };
-    if (!CONTINUABLE_RUN_STATES.has(run.state)) {
-      return { ...base, action: "wait", reason: "previous_run_must_end_before_continuation" };
+  if (ended) {
+    if (!checkpointWritten || !nonEmptyString(run.id) || !Number.isSafeInteger(run.attempt) || run.attempt < 1) {
+      return { ...base, action: "wait_for_human", reason: "continuation_requires_checkpoint_and_run_identity" };
     }
+    let reason = "resume_same_work_item";
+    if (hardStop) reason = "hard_stop_continue_same_work_item";
+    else if (handoff) reason = "handoff_continue_same_work_item";
     return {
       ...base,
       action: "continue",
-      reason: "hard_stop_continue_same_work_item",
-      expected_run_attempt: base.expected_run_attempt + 1,
+      reason,
+      expected_run_attempt: run.attempt + 1,
       requires_fresh_session: true,
     };
   }
-  if (usage >= budget.handoff_at_fraction) {
-    if (!checkpointWritten) return { ...base, action: "checkpoint", reason: "handoff_requires_checkpoint" };
-    if (!CONTINUABLE_RUN_STATES.has(run.state)) {
-      return { ...base, action: "wait", reason: "previous_run_must_end_before_continuation" };
-    }
-    return {
-      ...base,
-      action: "continue",
-      reason: "handoff_continue_same_work_item",
-      expected_run_attempt: base.expected_run_attempt + 1,
-      requires_fresh_session: true,
-    };
+  if (run.state === "completed") {
+    return { ...base, action: "verify", reason: "completed_run_requires_reconciliation" };
   }
-  if (usage >= budget.checkpoint_at_fraction && !checkpointWritten) {
-    return { ...base, action: "checkpoint", reason: "checkpoint_threshold_reached" };
+  if (run.state && run.state !== "scheduled") {
+    return { ...base, action: "wait", reason: "previous_run_must_end_before_continuation" };
+  }
+  if (checkpointWritten || usage >= budget.checkpoint_at_fraction || (!run.state && run.id)) {
+    return { ...base, action: "wait", reason: "reconcile_run_state_before_dispatch" };
   }
   return {
     ...base,
