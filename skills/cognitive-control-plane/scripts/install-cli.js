@@ -135,6 +135,7 @@ const defaultFiles = [
   "references/stage-orchestration.md",
   "references/quality-recovery.md",
   "references/goal-completion.md",
+  "references/information-routing.md",
   "references/orchestration-state.md",
   "references/reviewer-enforcement.md",
   "scripts/setup-memory.js",

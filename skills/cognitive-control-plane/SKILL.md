@@ -14,6 +14,12 @@ Recover the next useful action, then carry the user's task through execution and
 
 For a clear single action, execute and validate directly. When results determine which specialist or stage comes next, use [stage orchestration](references/stage-orchestration.md). For failed checks, repeated attempts or a contested acceptance decision use [quality and recovery](references/quality-recovery.md).
 
+## Route information by audience
+
+In UI and code, omit filler, repeated labels and comments that narrate obvious operations. Preserve requested content, accessible names, consequential limits, errors and recovery steps. Keep non-obvious local invariants beside the code. Before delivery, check that removing secondary text still leaves users able to decide and act.
+
+For durable design decisions or mixed audiences, use [information routing](references/information-routing.md). Prefer existing project docs. Routine edits need no shadow file.
+
 ## Establish the decision
 
 Use the conversation and current artifacts to recover three things: the requested outcome, what is already established, and the unresolved decision that changes the next action. Keep this in working context; create a document only when the task needs one.

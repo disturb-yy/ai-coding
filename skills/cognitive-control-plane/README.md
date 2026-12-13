@@ -23,6 +23,7 @@ access:
 
 | 参考 | 读取时机 |
 | --- | --- |
+| [信息分流](references/information-routing.md) | 精简界面文案与代码注释，判断何时复用项目文档或创建影子文档 |
 | [目标与复盘](references/goal-completion.md) | 多项交付、长任务、重复错误与经验归属 |
 | [阶段编排](references/stage-orchestration.md) | 根据已有成果选择后续步骤和专业 Skill |
 | [质量与恢复](references/quality-recovery.md) | 验收有缺口、执行失败或需要调整方法 |
@@ -45,7 +46,7 @@ node scripts/install-cli.js --skill-only --install-dir "$CCP_INSTALL_DIR"
 node "$CCP_INSTALL_DIR/scripts/setup-memory.js" --install
 ```
 
-`--skill-only` 复制入口、六个参考、README 和记忆设置脚本，共 9 个文件，并在 `${CODEX_HOME:-$HOME/.codex}/skills` 和 `~/.agents/skills` 创建发现链接。第二条命令创建记忆索引，并在 Codex 全局 `AGENTS.md` 中加入索引入口；已有 `AGENTS.override.md` 时写入该文件。**两条命令都执行后，新开 Codex 会话。** 仅安装 skill 不会让未调用 skill 的会话自动读取记忆。
+`--skill-only` 复制入口、七个参考、README 和记忆设置脚本，共 10 个文件，并在 `${CODEX_HOME:-$HOME/.codex}/skills` 和 `~/.agents/skills` 创建发现链接。第二条命令创建记忆索引，并在 Codex 全局 `AGENTS.md` 中加入索引入口；已有 `AGENTS.override.md` 时写入该文件。**两条命令都执行后，新开 Codex 会话。** 仅安装 skill 不会让未调用 skill 的会话自动读取记忆。
 
 默认记忆目录为 `~/.local/share/cognitive-control-plane/memory`。要指定位置，先预览再安装：
 
