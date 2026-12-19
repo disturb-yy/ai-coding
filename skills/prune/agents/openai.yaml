@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prune · 知识整理"
+  short_description: "整理历史 Markdown 和会话记录，核对规则的适用条件与替代关系"
+  default_prompt: "用 $prune 审计当前项目的历史文档，列出仍有效、已被替代和待核实的规则，先不改文件。"

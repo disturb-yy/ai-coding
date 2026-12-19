@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,29 @@ def save(path, data):
     return data
 
 
+def verify_settlement(data, payload):
+    """Validate the reviewed destinations before replacing a single shadow."""
+    if not isinstance(payload, dict) or set(payload) != {
+            "revision", "targets", "discard", *FIELDS}:
+        raise ValueError("Expected revision, targets, discard and all pending fields")
+    pending = parse_digest({k: payload[k] for k in ("revision", *FIELDS)}
+                           | {"summary": ""}, data["revision"])
+    targets = payload["targets"]
+    discard = payload["discard"]
+    if not isinstance(targets, dict) or not isinstance(discard, str):
+        raise ValueError("Invalid targets or discard reason")
+    if not targets and not discard.strip() and not any(pending.values()):
+        raise ValueError("Missing verified destination or discard reason")
+    for name, expected in targets.items():
+        path = Path(clean(name))
+        if path.is_symlink() or not path.is_file() or ".discovery" in path.resolve().parts:
+            raise ValueError("Expected a regular destination outside .discovery")
+        content = path.read_bytes()
+        if not content.strip() or hashlib.sha256(content).hexdigest() != expected:
+            raise ValueError("Destination empty or changed. Review again.")
+    return pending
+
+
 def run(args, digest):
     if args.action == "list":
         sessions = [load(p) for p in ROOT.glob("*.json") if re.fullmatch("[a-f0-9]{32}", p.stem)]
@@ -81,9 +105,14 @@ def run(args, digest):
         data["notes"].append(dict(kind=args.kind, text=clean(args.text),
                                   time=datetime.now(timezone.utc).isoformat()))
     else:
-        result = parse_digest(digest, data["revision"])
-        if data["status"] != "active":
-            raise ValueError("Already finished")
+        if args.action == "settle":
+            if data["status"] not in {"active", "distilled"}:
+                raise ValueError("Unexpected session status")
+            result = verify_settlement(data, digest)
+        else:
+            result = parse_digest(digest, data["revision"])
+            if data["status"] != "active":
+                raise ValueError("Already finished")
         if not any(result.values()):
             path.unlink()
             return {"removed": args.id}
@@ -97,13 +126,13 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
     sub.add_parser("start").add_argument("goal")
-    for name in ("show", "finish", "note"):
+    for name in ("show", "finish", "settle", "note"):
         command = sub.add_parser(name)
         command.add_argument("id")
     command.add_argument("kind", choices=KINDS)
     command.add_argument("text")
     args = parser.parse_args()
-    digest = json.load(sys.stdin) if args.action == "finish" else None
+    digest = json.load(sys.stdin) if args.action in {"finish", "settle"} else None
     if args.action == "list" and not ROOT.exists():
         return []
     if args.action == "start" and not ROOT.exists():

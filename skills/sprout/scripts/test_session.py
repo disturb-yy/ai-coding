@@ -1,5 +1,6 @@
 import concurrent.futures
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -66,6 +67,40 @@ class Sessions(unittest.TestCase):
         self.cli("finish", sid, payload=self.digest(1))
         self.assertEqual(self.cli("show", other["id"]), other)
         self.assertEqual(len(self.cli("list")), 1)
+
+    def test_settle_legacy_then_remove(self):
+        sid = self.cli("start", "导出")["id"]
+        other = self.cli("start", "并行")
+        self.cli("finish", sid, payload=self.digest(1, summary="已确定", next=["待办"]))
+        target = self.root / "product.md"
+        target.write_text("已确定")
+        payload = dict(revision=2, targets={target.name: hashlib.sha256(target.read_bytes()).hexdigest()},
+                       hypotheses=[], candidates=[], next=["待办"], discard="")
+        self.cli("settle", sid, payload=payload)
+        saved = self.cli("show", sid)
+        self.assertEqual(saved["digest"]["next"], ["待办"])
+        self.assertNotIn("已确定", str(saved))
+        target.write_text("已确定，待办完成")
+        payload.update(revision=3, next=[], targets={target.name: hashlib.sha256(target.read_bytes()).hexdigest()})
+        self.assertEqual(self.cli("settle", sid, payload=payload), {"removed": sid})
+        self.assertEqual(self.cli("show", other["id"]), other)
+        self.assertEqual(len(self.cli("list")), 1)
+
+    def test_reject_unverified_settlement(self):
+        sid = self.cli("start", "验证")["id"]
+        self.cli("note", sid, "input", "独有信息")
+        before = self.cli("show", sid)
+        shadow = self.root / ".discovery" / (sid + ".json")
+        target = self.root / "doc.md"
+        target.write_text("updated")
+        payload = dict(revision=2, targets={}, discard="", next=[], hypotheses=[], candidates=[])
+        for extra in ({}, {"discard": "   "}, {"revision": 1, "discard": "过期"},
+                      {"targets": {"missing": ""}}, {"targets": {"doc.md": "old"}},
+                      {"targets": {str(shadow): hashlib.sha256(shadow.read_bytes()).hexdigest()}}):
+            self.cli("settle", sid, payload={**payload, **extra}, fail=True)
+            self.assertEqual(self.cli("show", sid), before)
+        self.cli("settle", sid, payload=dict(payload, discard="已明确撤回"))
+        self.assertEqual(self.cli("list"), [])
 
     def test_unsafe_paths(self):
         (self.root / ".discovery").symlink_to(self.root)
