@@ -1,0 +1,7 @@
+interface:
+  display_name: "Reborn · 评审与验收"
+  short_description: "根据原始需求核对实际交付，发现功能缺口、回归和未验证项"
+  default_prompt: "$reborn-review 核对这次改动是否满足原始需求，列出有证据的问题。"
+
+policy:
+  allow_implicit_invocation: false

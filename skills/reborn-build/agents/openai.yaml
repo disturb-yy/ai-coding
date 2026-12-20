@@ -1,0 +1,7 @@
+interface:
+  display_name: "Reborn · 开发实现"
+  short_description: "按用户可观察的行为拆分改动，逐步实现并验证完整使用路径"
+  default_prompt: "$reborn-build 按现有项目约定实现这个需求并验证实际使用路径。"
+
+policy:
+  allow_implicit_invocation: false

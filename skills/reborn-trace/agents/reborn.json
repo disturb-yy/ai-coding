@@ -1,0 +1,15 @@
+{
+  "capabilities": [
+    "diagnose"
+  ],
+  "requires": [
+    "symptom"
+  ],
+  "produces": [
+    "root-cause"
+  ],
+  "permission": "read-only",
+  "workflows": {
+    "diagnose": []
+  }
+}

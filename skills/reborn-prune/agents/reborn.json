@@ -1,0 +1,15 @@
+{
+  "capabilities": [
+    "knowledge"
+  ],
+  "requires": [
+    "scope"
+  ],
+  "produces": [
+    "summary"
+  ],
+  "permission": "workspace-write",
+  "workflows": {
+    "organize": []
+  }
+}

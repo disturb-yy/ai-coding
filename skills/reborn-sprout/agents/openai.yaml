@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reborn Sprout · 迭代式探索"
+  short_description: "从零散想法开始实现产品，通过使用反馈修正假设并提炼可复用的知识"
+  default_prompt: "$reborn-sprout 和我一起梳理这个想法，从一个可以试用的功能开始。"

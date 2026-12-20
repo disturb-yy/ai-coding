@@ -1,0 +1,7 @@
+interface:
+  display_name: "Reborn · 需求分析"
+  short_description: "把已有方向拆成可开发的任务，明确业务规则、例外和验收方法"
+  default_prompt: "$reborn-think 把已确定的功能拆成任务，列出边界和验收例子。"
+
+policy:
+  allow_implicit_invocation: false

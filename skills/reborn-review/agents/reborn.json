@@ -1,0 +1,15 @@
+{
+  "capabilities": [
+    "review"
+  ],
+  "requires": [
+    "target"
+  ],
+  "produces": [
+    "verdict"
+  ],
+  "permission": "read-only",
+  "workflows": {
+    "review": []
+  }
+}

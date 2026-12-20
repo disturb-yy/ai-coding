@@ -1,0 +1,7 @@
+interface:
+  display_name: "Reborn · 任务统筹"
+  short_description: "只做任务编排，派发独立执行者，跟踪依赖、失败恢复和验收结果"
+  default_prompt: "$reborn 根据当前进度派发独立任务，跟踪到验收并汇总证据。"
+
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,13 @@
+{
+  "capabilities": [
+    "analysis"
+  ],
+  "requires": [],
+  "produces": [
+    "requirements"
+  ],
+  "permission": "read-only",
+  "workflows": {
+    "analyze": []
+  }
+}

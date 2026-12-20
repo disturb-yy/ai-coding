@@ -1,0 +1,22 @@
+{
+  "capabilities": [
+    "implementation"
+  ],
+  "requires": [
+    "goal"
+  ],
+  "produces": [
+    "changes",
+    "evidence"
+  ],
+  "permission": "workspace-write",
+  "workflows": {
+    "fix": [
+      "reborn-trace"
+    ],
+    "build": [],
+    "feature": [
+      "reborn-think"
+    ]
+  }
+}

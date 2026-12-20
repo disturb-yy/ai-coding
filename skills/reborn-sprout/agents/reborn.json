@@ -1,0 +1,13 @@
+{
+  "capabilities": [
+    "discovery"
+  ],
+  "requires": [],
+  "produces": [
+    "hypotheses"
+  ],
+  "permission": "workspace-write",
+  "workflows": {
+    "explore": []
+  }
+}

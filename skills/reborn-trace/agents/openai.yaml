@@ -1,0 +1,7 @@
+interface:
+  display_name: "Reborn · 问题定位"
+  short_description: "复现异常，区分环境、持久化状态和代码问题，用证据定位根因"
+  default_prompt: "$reborn-trace 帮我复现并定位这个故障，先给证据和结论。"
+
+policy:
+  allow_implicit_invocation: false
